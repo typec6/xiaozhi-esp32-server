@@ -73,14 +73,27 @@ class WebSocketServer:
         host = server_config.get("ip", "0.0.0.0")
         port = int(server_config.get("port", 8000))
 
-        async with websockets.serve(
-            self._handle_connection,
-            host,
-            port,
-            process_request=self._http_response,
-            ping_interval=None,
-        ):
-            await asyncio.Future()
+        try:
+            async with websockets.serve(
+                self._handle_connection,
+                host,
+                port,
+                process_request=self._http_response,
+                ping_interval=None,
+            ):
+                await asyncio.Future()
+        finally:
+            # LLM providers are shared by every device connection. Release them
+            # only when the WebSocket server itself stops.
+            if self._llm and hasattr(self._llm, "close"):
+                try:
+                    close_result = self._llm.close()
+                    if asyncio.iscoroutine(close_result):
+                        await close_result
+                except Exception as close_error:
+                    self.logger.bind(tag=TAG).warning(
+                        f"关闭共享 LLM Provider 失败: {close_error}"
+                    )
 
     async def _handle_connection(self, websocket: websockets.ServerConnection):
         headers = dict(websocket.request.headers)
