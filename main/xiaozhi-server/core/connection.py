@@ -1706,6 +1706,16 @@ class ConnectionHandler:
             ):
                 self.vad.release_conn_resources(self)
 
+            # Release only this device's DSH bookkeeping. The LLM provider and
+            # DSH runtime are shared by all WebSocket connections.
+            if self.llm and hasattr(self.llm, "release_session"):
+                try:
+                    self.llm.release_session(self.session_id)
+                except Exception as session_error:
+                    self.logger.bind(tag=TAG).warning(
+                        f"释放 DSH 会话状态失败: {session_error}"
+                    )
+
             # 清理opus解码器
             if hasattr(self, "_connection_opus_decoder"):
                 try:
