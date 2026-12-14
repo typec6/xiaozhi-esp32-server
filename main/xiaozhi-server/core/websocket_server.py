@@ -57,6 +57,9 @@ class WebSocketServer:
         self._vad = modules["vad"] if "vad" in modules else None
         self._asr = modules["asr"] if "asr" in modules else None
         self._llm = modules["llm"] if "llm" in modules else None
+        # Providers are shared by active connections. Keep replaced instances
+        # alive until server shutdown so in-flight device turns are not aborted.
+        self._retired_llm_providers = []
         self._intent = modules["intent"] if "intent" in modules else None
         self._memory = modules["memory"] if "memory" in modules else None
 
@@ -85,9 +88,14 @@ class WebSocketServer:
         finally:
             # LLM providers are shared by every device connection. Release them
             # only when the WebSocket server itself stops.
-            if self._llm and hasattr(self._llm, "close"):
+            providers = [self._llm, *self._retired_llm_providers]
+            seen = set()
+            for provider in providers:
+                if provider is None or id(provider) in seen or not hasattr(provider, "close"):
+                    continue
+                seen.add(id(provider))
                 try:
-                    close_result = self._llm.close()
+                    close_result = provider.close()
                     if asyncio.iscoroutine(close_result):
                         await close_result
                 except Exception as close_error:
@@ -209,7 +217,11 @@ class WebSocketServer:
                 if "asr" in modules:
                     self._asr = modules["asr"]
                 if "llm" in modules:
-                    self._llm = modules["llm"]
+                    previous_llm = self._llm
+                    next_llm = modules["llm"]
+                    if previous_llm is not None and previous_llm is not next_llm:
+                        self._retired_llm_providers.append(previous_llm)
+                    self._llm = next_llm
                 if "intent" in modules:
                     self._intent = modules["intent"]
                 if "memory" in modules:
