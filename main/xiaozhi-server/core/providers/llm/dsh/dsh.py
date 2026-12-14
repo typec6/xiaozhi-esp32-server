@@ -28,6 +28,13 @@ class LLMProvider(LLMProviderBase):
     _runtime_pool: dict[tuple, dict[str, Any]] = {}
 
     def __init__(self, config: dict):
+        dsh_home = str(config.get("dsh_home") or os.environ.get("DSH_HOME") or "").strip()
+        if not dsh_home:
+            raise ValueError(
+                "DSH_HOME is required for the DSH provider. Set DSH_HOME or "
+                "LLM.DSH.dsh_home; DSH SDK intentionally does not guess ~/.dsh."
+            )
+
         try:
             from deepseek_harness import DeepSeekHarness
         except ImportError as exc:
@@ -35,13 +42,6 @@ class LLMProvider(LLMProviderBase):
                 "DSH provider requires deepseek-harness-sdk. "
                 "Install the updated xiaozhi-server requirements.txt."
             ) from exc
-
-        dsh_home = str(config.get("dsh_home") or os.environ.get("DSH_HOME") or "").strip()
-        if not dsh_home:
-            raise ValueError(
-                "DSH_HOME is required for the DSH provider. Set DSH_HOME or "
-                "LLM.DSH.dsh_home; DSH SDK intentionally does not guess ~/.dsh."
-            )
 
         self.workspace = os.path.abspath(
             os.path.expanduser(str(config.get("workspace") or config.get("cwd") or os.getcwd()))
