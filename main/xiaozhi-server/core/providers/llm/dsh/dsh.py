@@ -303,6 +303,20 @@ class LLMProvider(LLMProviderBase):
                 session_id, dialogue, functions=functions, **kwargs
             )
 
+    def release_session(self, xiaozhi_session_id: str):
+        """Drop adapter-only state for a disconnected Xiaozhi connection.
+
+        The DSH profile retains its durable Session log. The runtime itself is
+        shared and must remain alive for other connected devices.
+        """
+        try:
+            dsh_session_id = self._session_id(xiaozhi_session_id)
+        except ValueError:
+            return
+        self._sessions.pop(dsh_session_id, None)
+        with self._pool_lock:
+            self._session_locks.pop((self._pool_key, dsh_session_id), None)
+
     def close(self):
         """Release this provider's shared runtime reference."""
         if self._closed:
