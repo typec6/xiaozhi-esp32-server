@@ -56,6 +56,11 @@ class LLMProvider(LLMProviderBase):
         )
         self.reasoning_effort = self.config.get("reasoning_effort")
         self.max_tokens = self.config.get("max_tokens")
+        self.patches = tuple(str(item) for item in (self.config.get("patches") or ()))
+        self.env = {str(k): str(v) for k, v in (self.config.get("env") or {}).items()}
+        self.initialize_timeout_seconds = float(self.config.get("initialize_timeout_seconds", 30.0))
+        self.request_timeout_seconds = self.config.get("request_timeout_seconds")
+        self.shutdown_timeout_seconds = self.config.get("shutdown_timeout_seconds", 1.0)
         self._sessions: dict[str, str] = {}
         self._closed = False
         self._fallback = None
@@ -67,6 +72,9 @@ class LLMProvider(LLMProviderBase):
         api_key = self.config.get("api_key")
         base_url = self.config.get("base_url")
         key_fingerprint = hashlib.sha256(str(api_key or "").encode("utf-8")).hexdigest()
+        env_fingerprint = hashlib.sha256(
+            repr(sorted(self.env.items())).encode("utf-8")
+        ).hexdigest()
         self._pool_key = (
             self.dsh_home,
             self.workspace,
@@ -75,6 +83,11 @@ class LLMProvider(LLMProviderBase):
             self.model_name,
             self.reasoning_effort,
             self.max_tokens,
+            self.patches,
+            env_fingerprint,
+            self.initialize_timeout_seconds,
+            self.request_timeout_seconds,
+            self.shutdown_timeout_seconds,
             str(base_url or ""),
             key_fingerprint,
         )
@@ -90,6 +103,11 @@ class LLMProvider(LLMProviderBase):
                     model=self.model_name,
                     reasoning_effort=self.reasoning_effort,
                     max_tokens=self.max_tokens,
+                    patches=self.patches,
+                    env=self.env,
+                    initialize_timeout_seconds=self.initialize_timeout_seconds,
+                    request_timeout_seconds=self.request_timeout_seconds,
+                    shutdown_timeout_seconds=self.shutdown_timeout_seconds,
                     base_url=base_url,
                     api_key=api_key,
                 )
@@ -121,11 +139,9 @@ class LLMProvider(LLMProviderBase):
                 raise
 
         logger.bind(tag=TAG).info(
-            "DSH provider configured: profile=%s provider=%s model=%s workspace=%s",
-            self.profile,
-            self.provider_name,
-            self.model_name,
-            self.workspace,
+            f"DSH provider configured: profile={self.profile} "
+            f"provider={self.provider_name} model={self.model_name} "
+            f"workspace={self.workspace}"
         )
 
     @staticmethod
@@ -262,9 +278,9 @@ class LLMProvider(LLMProviderBase):
             yield from self._run(session_id, dialogue)
         except Exception as exc:
             if self._fallback is None:
-                logger.bind(tag=TAG).exception("DSH request failed without fallback: %s", exc)
+                logger.bind(tag=TAG).exception(f"DSH request failed without fallback: {exc}")
                 raise
-            logger.bind(tag=TAG).warning("DSH request failed; using configured fallback: %s", exc)
+            logger.bind(tag=TAG).warning(f"DSH request failed; using configured fallback: {exc}")
             yield from self._fallback.response(session_id, dialogue, **kwargs)
 
     def response_with_functions(self, session_id, dialogue, functions=None, **kwargs):
@@ -280,7 +296,7 @@ class LLMProvider(LLMProviderBase):
                 yield chunk, None
         except Exception as exc:
             if self._fallback is None:
-                logger.bind(tag=TAG).exception("DSH function-mode request failed: %s", exc)
+                logger.bind(tag=TAG).exception(f"DSH function-mode request failed: {exc}")
                 raise
             logger.bind(tag=TAG).warning("DSH request failed; using configured fallback: %s", exc)
             yield from self._fallback.response_with_functions(
@@ -296,7 +312,7 @@ class LLMProvider(LLMProviderBase):
             try:
                 self._fallback.close()
             except Exception as exc:
-                logger.bind(tag=TAG).warning("Failed to close fallback provider: %s", exc)
+                logger.bind(tag=TAG).warning(f"Failed to close fallback provider: {exc}")
 
         with self._pool_lock:
             pooled = self._runtime_pool.get(self._pool_key)
@@ -308,4 +324,4 @@ class LLMProvider(LLMProviderBase):
                 try:
                     pooled["harness"].close()
                 except Exception as exc:
-                    logger.bind(tag=TAG).warning("Failed to close DSH runtime: %s", exc)
+                    logger.bind(tag=TAG).warning(f"Failed to close DSH runtime: {exc}")
