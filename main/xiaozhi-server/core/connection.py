@@ -1716,6 +1716,18 @@ class ConnectionHandler:
                         f"释放 DSH 会话状态失败: {session_error}"
                     )
 
+            # A manager-provided private LLM is owned by this connection.
+            # The default server LLM is shared and is closed by WebSocketServer.
+            if self.llm and self.llm is not self._llm and hasattr(self.llm, "close"):
+                try:
+                    close_result = self.llm.close()
+                    if asyncio.iscoroutine(close_result):
+                        await close_result
+                except Exception as llm_close_error:
+                    self.logger.bind(tag=TAG).warning(
+                        f"关闭连接级 LLM Provider 失败: {llm_close_error}"
+                    )
+
             # 清理opus解码器
             if hasattr(self, "_connection_opus_decoder"):
                 try:
