@@ -298,7 +298,7 @@ class LLMProvider(LLMProviderBase):
             if self._fallback is None:
                 logger.bind(tag=TAG).exception(f"DSH function-mode request failed: {exc}")
                 raise
-            logger.bind(tag=TAG).warning("DSH request failed; using configured fallback: %s", exc)
+            logger.bind(tag=TAG).warning(f"DSH request failed; using configured fallback: {exc}")
             yield from self._fallback.response_with_functions(
                 session_id, dialogue, functions=functions, **kwargs
             )
