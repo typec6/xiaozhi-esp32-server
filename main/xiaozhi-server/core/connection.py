@@ -1797,6 +1797,19 @@ class ConnectionHandler:
             if self.asr:
                 await self.asr.close()
 
+            # LLM provider may own external resources (e.g. a shared DSH runtime).
+            # Each DSH provider releases its reference; the runtime stops after the
+            # last Xiaozhi connection using the same DSH configuration disconnects.
+            if self.llm and hasattr(self.llm, "close"):
+                try:
+                    close_result = self.llm.close()
+                    if asyncio.iscoroutine(close_result):
+                        await close_result
+                except Exception as llm_close_error:
+                    self.logger.bind(tag=TAG).warning(
+                        f"关闭 LLM Provider 时出错: {llm_close_error}"
+                    )
+
             # 最后关闭线程池（避免阻塞）
             if self.executor:
                 try:
