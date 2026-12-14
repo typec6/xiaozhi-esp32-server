@@ -70,11 +70,11 @@ Linux 请将 `dsh_home` 改成 Linux 路径。Windows 路径建议统一使用�
 
 ## 4. DSH Profile 与工具
 
-当前适配器使用公开的 `DeepSeekHarness` / `Session.run()` API，使用小智连接 ID 作为 DSH 持久 Session ID。Agent 的工具、MCP Server、权限策略由指定 DSH Home 中的 `sdk` profile 管理。
+当前适配器使用公开的 `DeepSeekHarness` / `Session.run()` API，使用小智 WebSocket 连接 ID 作为 DSH Session ID。DSH Profile 的持久化会保存该 Session 日志，但小智当前每次 WebSocket 连接都会生成新的 UUID，因此设备断线重连后不会自动恢复上一连接的 DSH 对话。Agent 的工具、MCP Server、权限策略由指定 DSH Home 中的 `sdk` profile 管理。
 
 - `sdk` 是完整 SDK Profile，包含默认 Agent 能力与权限服务。
 - `sdk-minimal` 是最小化组合，能力明显少于完整 Profile。
-- DSH 工具不会自动继承小智原有的 JSON Function Calling schema。请在 DSH Profile 中显式安装和配置所需工具/MCP Server。
+- DSH 工具不会自动继承小智原有的 JSON Function Calling schema。请在 DSH Profile 中显式安装和配置所需工具/MCP Server。完整 `sdk` Profile 已包含 MCP Manager，可在 `$DSH_HOME/cordis.patch.yml` 中配置 stdio 或 Streamable HTTP MCP Server；配置字段以 DSH MCP Manager 文档为准。
 - 本适配器不会把小智 Function schema 伪装成 DSH 工具；当小智进入 function-call 路径时，Agent 仍由 DSH Profile 内部工具完成任务。
 
 ## 5. 语音输出与流式限制
@@ -102,3 +102,19 @@ DSH Agent 的 shell、文件、浏览器、MCP 等工具能力取决于所选 Pr
 - DSH 请求失败：查看 DSH runtime stderr 日志；必要时配置原版 Provider fallback。
 - 没有语音回复：检查 TTS 队列、LLM 日志和 DSH 的 `finish_reason`。
 - 工具不可用：检查 DSH Home 对应 Profile 的插件与 MCP Server，而不是只检查小智原版插件列表。
+
+## 8. 当前功能边界与后续集成
+
+### 小智原生工具桥接
+
+目前小智原生 `UnifiedToolHandler` 的服务端插件、设备 IoT、设备 MCP、管理端 MCP 接入点等工具仍由原版 function-call 管线执行。DSH Agent 有自己的工具注册与执行体系，两者尚未建立经过权限校验的双向 RPC 桥接。因此不要把“小智原生工具已自动出现在 DSH Agent 工具列表”当作当前版本能力。
+
+推荐的正式桥接方案是为每个已认证设备连接建立短期、随机、不可猜测的 bridge capability，由小智服务端验证设备会话、工具白名单、参数 schema 和危险操作确认，再由 DSH MCP Server 调用该 capability。不得把管理端密钥、设备认证 token 或任意内部 HTTP 地址直接暴露给模型。
+
+### Computer Use
+
+DSH 的 Windows Computer Use 需要在 DSH SDK profile 中安装对应 CUA Provider，并实现面向当前设备会话的用户确认回调。当前适配器尚未把 DSH 的 `on_user_question` 交互安全地映射到小智语音确认流程，因此没有默认开启无人工确认的 CUA。不要通过设置 `DSH_CUA_CONSENT=allow` 绕过用户确认。
+
+### 跨连接会话恢复
+
+当前使用连接 UUID 隔离不同设备会话。要实现设备重连后恢复历史，需要先定义可信的设备/用户会话身份映射、并发连接策略、会话过期和数据隔离规则，再使用 DSH SDK 的 `resume_session()` 显式恢复；不能只把 `device_id` 拼接成 Session ID，否则同一设备多用户或并发连接会共享上下文。
