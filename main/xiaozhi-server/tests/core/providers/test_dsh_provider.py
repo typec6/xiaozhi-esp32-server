@@ -119,3 +119,14 @@ def test_provider_uses_public_sdk_constructor_and_session_run(monkeypatch, tmp_p
     finally:
         provider.close()
     assert calls["closed"] is True
+
+def test_release_session_drops_only_adapter_state():
+    provider = LLMProvider.__new__(LLMProvider)
+    provider._pool_key = ("test-pool",)
+    provider._sessions = {"xiaozhi-one": "xiaozhi-one", "xiaozhi-two": "xiaozhi-two"}
+    lock = LLMProvider._get_session_lock(provider._pool_key, "xiaozhi-one")
+    assert lock is not None
+    provider.release_session("one")
+    assert "xiaozhi-one" not in provider._sessions
+    assert "xiaozhi-two" in provider._sessions
+    assert (provider._pool_key, "xiaozhi-one") not in LLMProvider._session_locks
